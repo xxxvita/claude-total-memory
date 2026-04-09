@@ -161,49 +161,81 @@ python -m venv .venv
 pip install "mcp[cli]>=1.0.0" chromadb sentence-transformers
 ```
 
-**2. Configure Claude Code**
+**2. Register MCP server**
 
-Edit `~/.claude/settings.json` (macOS/Linux) or `%USERPROFILE%\.claude\settings.json` (Windows) and add the MCP server. All paths must be absolute:
+Use `claude mcp add-json` with `--scope user` to make the server available globally across all projects. MCP server configuration is stored in `~/.claude.json` (not `~/.claude/settings.json`).
 
 macOS / Linux:
 
+```bash
+claude mcp add-json --scope user memory '{
+  "command": "/FULL/PATH/TO/claude-total-memory/.venv/bin/python",
+  "args": ["/FULL/PATH/TO/claude-total-memory/src/server.py"],
+  "env": {
+    "CLAUDE_MEMORY_DIR": "/home/yourname/.claude-memory",
+    "EMBEDDING_MODEL": "all-MiniLM-L6-v2"
+  }
+}'
+```
+
+Windows (PowerShell):
+
+```powershell
+claude mcp add-json --scope user memory '{
+  "command": "C:/Users/yourname/claude-total-memory/.venv/Scripts/python.exe",
+  "args": ["C:/Users/yourname/claude-total-memory/src/server.py"],
+  "env": {
+    "CLAUDE_MEMORY_DIR": "C:/Users/yourname/.claude-memory",
+    "EMBEDDING_MODEL": "all-MiniLM-L6-v2"
+  }
+}'
+```
+
+> **Important:** All paths must be fully expanded absolute paths -- `~`, `$HOME`, and `%USERPROFILE%` are not supported. On Windows, use forward slashes (`/`) in JSON paths. The `--scope user` flag is required for the server to be available in all projects (default scope is `local`).
+
+**3. Add MCP tool permissions**
+
+Add permissions to `~/.claude/settings.json` so Claude can use memory tools automatically without prompting for each call:
+
 ```json
 {
-  "mcpServers": {
-    "memory": {
-      "command": "/FULL/PATH/TO/claude-total-memory/.venv/bin/python",
-      "args": ["/FULL/PATH/TO/claude-total-memory/src/server.py"],
-      "env": {
-        "CLAUDE_MEMORY_DIR": "/Users/yourname/.claude-memory",
-        "EMBEDDING_MODEL": "all-MiniLM-L6-v2"
-      }
-    }
+  "permissions": {
+    "allow": [
+      "mcp__memory__memory_recall",
+      "mcp__memory__memory_save",
+      "mcp__memory__memory_update",
+      "mcp__memory__memory_timeline",
+      "mcp__memory__memory_stats",
+      "mcp__memory__memory_consolidate",
+      "mcp__memory__memory_export",
+      "mcp__memory__memory_forget",
+      "mcp__memory__memory_history",
+      "mcp__memory__memory_delete",
+      "mcp__memory__memory_relate",
+      "mcp__memory__memory_search_by_tag",
+      "mcp__memory__memory_extract_session",
+      "mcp__memory__memory_observe",
+      "mcp__memory__self_error_log",
+      "mcp__memory__self_insight",
+      "mcp__memory__self_rules",
+      "mcp__memory__self_patterns",
+      "mcp__memory__self_reflect",
+      "mcp__memory__self_rules_context"
+    ]
   }
 }
 ```
 
-Windows:
+> **Note:** Without these permissions, Claude will ask for confirmation on every memory tool call, which breaks automatic recall, save, and error logging.
 
-```json
-{
-  "mcpServers": {
-    "memory": {
-      "command": "C:/Users/yourname/claude-total-memory/.venv/Scripts/python.exe",
-      "args": ["C:/Users/yourname/claude-total-memory/src/server.py"],
-      "env": {
-        "CLAUDE_MEMORY_DIR": "C:/Users/yourname/.claude-memory",
-        "EMBEDDING_MODEL": "all-MiniLM-L6-v2"
-      }
-    }
-  }
-}
+**4. Verify**
+
+```bash
+claude mcp list
+# Expected: memory: .../python .../server.py - ✓ Connected
 ```
 
-> **Important:** MCP server configuration does not support `~`, `$HOME`, or `%USERPROFILE%` in paths. You must use fully expanded absolute paths. On Windows, use forward slashes (`/`) in JSON paths -- they work correctly with Python.
-
-**3. Verify**
-
-Restart Claude Code. You should see `memory` listed in the MCP servers. Run `memory_stats()` to confirm the connection.
+Restart Claude Code and run `memory_stats()` to confirm the connection.
 
 ---
 
@@ -621,6 +653,8 @@ Ready-to-use hooks are provided in the `hooks/` directory:
 
 > **Note:** The `install.sh` / `install.ps1` installer automatically registers all hooks in `settings.json`. Manual registration is only needed for custom setups.
 
+Claude Code hooks use a three-level nested structure: event → matcher groups `{matcher, hooks}` → handler array `{type, command}`. The `matcher` field is at the group level, not inside individual handlers.
+
 **macOS / Linux** -- add to `~/.claude/settings.json`:
 
 ```json
@@ -628,31 +662,44 @@ Ready-to-use hooks are provided in the `hooks/` directory:
   "hooks": {
     "SessionStart": [
       {
-        "type": "command",
-        "command": "/FULL/PATH/TO/claude-total-memory/hooks/session-start.sh"
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/FULL/PATH/TO/claude-total-memory/hooks/session-start.sh"
+          }
+        ]
       }
     ],
     "Stop": [
       {
-        "type": "command",
-        "command": "/FULL/PATH/TO/claude-total-memory/hooks/on-stop.sh"
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/FULL/PATH/TO/claude-total-memory/hooks/on-stop.sh"
+          }
+        ]
       }
     ],
     "PostToolUse": [
       {
-        "type": "command",
-        "command": "/FULL/PATH/TO/claude-total-memory/hooks/memory-trigger.sh",
-        "matcher": "Bash"
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/FULL/PATH/TO/claude-total-memory/hooks/memory-trigger.sh"
+          }
+        ]
       },
       {
-        "type": "command",
-        "command": "/FULL/PATH/TO/claude-total-memory/hooks/auto-capture.sh",
-        "matcher": "Write"
-      },
-      {
-        "type": "command",
-        "command": "/FULL/PATH/TO/claude-total-memory/hooks/auto-capture.sh",
-        "matcher": "Edit"
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/FULL/PATH/TO/claude-total-memory/hooks/auto-capture.sh"
+          }
+        ]
       }
     ]
   }
@@ -666,31 +713,44 @@ Ready-to-use hooks are provided in the `hooks/` directory:
   "hooks": {
     "SessionStart": [
       {
-        "type": "command",
-        "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/session-start.ps1"
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/session-start.ps1"
+          }
+        ]
       }
     ],
     "Stop": [
       {
-        "type": "command",
-        "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/on-stop.ps1"
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/on-stop.ps1"
+          }
+        ]
       }
     ],
     "PostToolUse": [
       {
-        "type": "command",
-        "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/memory-trigger.ps1",
-        "matcher": "Bash"
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/memory-trigger.ps1"
+          }
+        ]
       },
       {
-        "type": "command",
-        "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/auto-capture.ps1",
-        "matcher": "Write"
-      },
-      {
-        "type": "command",
-        "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/auto-capture.ps1",
-        "matcher": "Edit"
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell -ExecutionPolicy Bypass -File C:/Users/yourname/claude-total-memory/hooks/auto-capture.ps1"
+          }
+        ]
       }
     ]
   }
@@ -908,7 +968,7 @@ Both Claude Code and Codex CLI point to the same `~/.claude-memory/` database. K
               +-----------+-----------+
               |                       |
         Claude Code               Codex CLI
-   (~/.claude/settings.json)  (~/.codex/config.toml)
+      (~/.claude.json)        (~/.codex/config.toml)
               |                       |
               +--- Same server.py ----+
               +--- Same 20 tools -----+
@@ -943,7 +1003,7 @@ notify = ["/path/to/claude-total-memory/hooks/codex-notify.sh"]
 |--------|-------------|-----------|
 | Instructions file | `CLAUDE.md` | `AGENTS.md` |
 | Global instructions | `~/.claude/CLAUDE.md` | `~/.codex/AGENTS.md` |
-| MCP config | `~/.claude/settings.json` (JSON) | `~/.codex/config.toml` (TOML) |
+| MCP config | `~/.claude.json` via `claude mcp add` | `~/.codex/config.toml` (TOML) |
 | Hooks | 5 stable events | Experimental |
 | Custom agents | `.claude/agents/*.md` | `.agents/skills/` |
 | Installer | `install.sh` / `install.ps1` | `install-codex.sh` / `install-codex.ps1` |
